@@ -7,6 +7,7 @@ import { mappingRoutes } from "./core/mappingRoutes";
 import { proxyRoutes } from "./core/proxyRoutes";
 import { isNode } from "./core/runtime";
 import { animeRoutes } from "./providers/anime/route";
+import { atsu } from "./providers/manga/atsu/atsu";
 import { mangaRoutes } from "./providers/manga/route";
 import { metaRoutes } from "./providers/meta/route";
 import { movieTvRoutes } from "./providers/movie-tv/route";
@@ -64,6 +65,9 @@ const app = new Elysia({ adapter, serve: { idleTimeout: 120 } })
   )
   .get("/warm", () => {
     warmPool();
+    // Precalcula la home adulta en segundo plano para que la primera visita
+    // del usuario sea rápida (no bloquea la respuesta del ping).
+    void atsu.parseHome(true).catch(() => {});
     return { ok: true, warmed: true, pool: poolStats().size };
   })
   .get("/diag/pool", () => {
