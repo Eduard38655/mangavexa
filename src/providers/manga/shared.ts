@@ -1,5 +1,6 @@
 import { SERVER_ORIGIN } from "../../core/config";
 import { browserFetch } from "../../core/lib/impersonate";
+import { proxiedFetch } from "../../core/lib/proxyPool";
 import { Logger } from "../../core/logger";
 import { isAllowed } from "../../core/proxyRoutes";
 
@@ -32,7 +33,7 @@ export class HttpError extends Error {
 async function request(label: string, url: string, init: RequestInit = {}, rejectsInput = false) {
   let res: Response;
   try {
-    res = await fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(TIMEOUT) });
+    res = await proxiedFetch(url, { ...init, timeoutMs: TIMEOUT });
     if (res.status === 403) {
       const retry = await browserFetch(url, {
         method: (init.method as string | undefined) ?? "GET",
@@ -125,10 +126,11 @@ export async function proxyImage(
   try {
     for (let hop = 0; ; hop++) {
       if (!(await isAllowed(target))) return text("Forbidden image host", 403);
-      res = await fetch(target, {
+      res = await proxiedFetch(target, {
         headers: { Referer: referer, Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8" },
         redirect: "manual",
         signal,
+        timeoutMs: IMAGE_TIMEOUT,
       });
       if (res.status === 403) {
         const retry = await browserFetch(target.toString(), {
