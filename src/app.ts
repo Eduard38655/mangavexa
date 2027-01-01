@@ -61,6 +61,53 @@ const app = new Elysia({ adapter, serve: { idleTimeout: 120 } })
     }),
     { detail: { tags: ["core"], summary: "System Status & API Overview" } },
   )
+  .get(
+    "/diag/atsu",
+    async () => {
+      const target =
+        "https://atsu.moe/api/home2/popular?offset=0&limit=1&types=Manga%2CManhwa%2CManhua%2COEL&adult=1";
+      const ua =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
+      const out: Record<string, unknown> = { time: new Date().toISOString() };
+
+      try {
+        const r = await fetch(target, {
+          headers: { Accept: "application/json", "User-Agent": ua, Referer: "https://atsu.moe/" },
+          signal: AbortSignal.timeout(20000),
+        });
+        out.plain = { status: r.status, ok: r.ok, head: (await r.text()).slice(0, 160) };
+      } catch (e) {
+        out.plain = { error: (e as Error)?.message ?? String(e) };
+      }
+
+      try {
+        const { browserFetch } = await import("./core/lib/impersonate");
+        const r = await browserFetch(target, {
+          headers: { Accept: "application/json", "User-Agent": ua, Referer: "https://atsu.moe/" },
+          signal: AbortSignal.timeout(30000),
+        });
+        out.wreq = { status: r.status, ok: r.ok, head: (await r.text()).slice(0, 160) };
+      } catch (e) {
+        out.wreq = { error: (e as Error)?.stack?.slice(0, 600) ?? String(e) };
+      }
+
+      try {
+        const r = await fetch(
+          "https://mangavexa-api.hot-animes.workers.dev/r/atsu/api/home2/popular?offset=0&limit=1",
+          {
+            headers: { "x-relay-key": "mvx_85f5d14b6ead0f1d413e6154178c3cfb1b040dfa87c41a94" },
+            signal: AbortSignal.timeout(20000),
+          },
+        );
+        out.cfRelay = { status: r.status, ok: r.ok, head: (await r.text()).slice(0, 160) };
+      } catch (e) {
+        out.cfRelay = { error: (e as Error)?.message ?? String(e) };
+      }
+
+      return out;
+    },
+    { detail: { tags: ["core"], summary: "Diagnóstico de acceso a Atsu" } },
+  )
   .use(movieTvRoutes)
   .use(animeRoutes)
   .use(mangaRoutes)
