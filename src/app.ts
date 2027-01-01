@@ -68,8 +68,30 @@ const app = new Elysia({ adapter, serve: { idleTimeout: 120 } })
     // Precalcula en segundo plano las respuestas pesadas de la portada para
     // que la primera visita del usuario sea rápida (no bloquea el ping).
     void atsu.fetchFilters().catch(() => {});
-    void atsu.parseHome(true).catch(() => {});
     void atsu.fetchLatestChapters(0, true).catch(() => {});
+    void (async () => {
+      try {
+        const home = (await atsu.parseHome(true)) as Record<
+          string,
+          { items?: Array<{ id?: string }> }
+        >;
+        const ids: string[] = [];
+        for (const key of ["popular", "trending-carousel", "most-bookmarked"]) {
+          for (const item of home[key]?.items ?? []) {
+            if (item?.id && !ids.includes(item.id)) ids.push(item.id);
+            if (ids.length >= 6) break;
+          }
+          if (ids.length >= 6) break;
+        }
+        // Precarga las fichas más visitadas (la lista de capítulos es lo que
+        // más tarda en un detalle). Secuencial y con fallos ignorados.
+        for (const id of ids.slice(0, 6)) {
+          await atsu.fetchMangaDetails(id).catch(() => {});
+        }
+      } catch {
+        /* el siguiente ciclo reintentará */
+      }
+    })();
     return { ok: true, warmed: true, pool: poolStats().size };
   })
   .get("/diag/pool", () => {
