@@ -204,9 +204,9 @@ async function fetchSection(
 
 const LATEST_PAGE_SIZE = 30;
 /** Obras que se inspeccionan por ventana (varias no tienen capítulos legibles y se descartan). */
-const LATEST_SCAN_WINDOW = 40;
+const LATEST_SCAN_WINDOW = 60;
 /** Ventanas máximas por página si la primera no alcanza los 30 capítulos legibles. */
-const LATEST_MAX_WINDOWS = 1;
+const LATEST_MAX_WINDOWS = 3;
 const LATEST_CACHE_TTL = 5 * 60_000;
 const LATEST_CONCURRENCY = 20;
 
