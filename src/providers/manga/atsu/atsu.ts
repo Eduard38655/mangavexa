@@ -204,11 +204,11 @@ async function fetchSection(
 
 const LATEST_PAGE_SIZE = 30;
 /** Obras que se inspeccionan por ventana (varias no tienen capítulos legibles y se descartan). */
-const LATEST_SCAN_WINDOW = 60;
+const LATEST_SCAN_WINDOW = 40;
 /** Ventanas máximas por página si la primera no alcanza los 30 capítulos legibles. */
-const LATEST_MAX_WINDOWS = 3;
+const LATEST_MAX_WINDOWS = 1;
 const LATEST_CACHE_TTL = 5 * 60_000;
-const LATEST_CONCURRENCY = 10;
+const LATEST_CONCURRENCY = 20;
 
 type LatestChapterInfo = {
   isAdult: boolean;
@@ -498,24 +498,36 @@ function proxy(request: Request) {
 
 /** Caché TTL en memoria: reduce llamadas al origen a través de proxies. */
 const memoryCache = new Map<string, { at: number; value: unknown }>();
+const pendingCache = new Map<string, Promise<unknown>>();
 
 async function cached<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
   const hit = memoryCache.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.value as T;
-  const value = await loader();
-  memoryCache.set(key, { at: Date.now(), value });
-  if (memoryCache.size > 250) {
-    const now = Date.now();
-    for (const [k, entry] of memoryCache) {
-      if (now - entry.at > 60_000) memoryCache.delete(k);
-    }
-    while (memoryCache.size > 250) {
-      const oldest = memoryCache.keys().next().value;
-      if (!oldest) break;
-      memoryCache.delete(oldest);
-    }
-  }
-  return value;
+  // Deduplica llamadas concurrentes a la misma clave (evita trabajo duplicado
+  // por reintentos de React Query o varios usuarios a la vez).
+  const pending = pendingCache.get(key) as Promise<T> | undefined;
+  if (pending) return pending;
+
+  const promise = loader()
+    .then((value) => {
+      memoryCache.set(key, { at: Date.now(), value });
+      if (memoryCache.size > 250) {
+        const now = Date.now();
+        for (const [k, entry] of memoryCache) {
+          if (now - entry.at > 60_000) memoryCache.delete(k);
+        }
+        while (memoryCache.size > 250) {
+          const oldest = memoryCache.keys().next().value;
+          if (!oldest) break;
+          memoryCache.delete(oldest);
+        }
+      }
+      return value;
+    })
+    .finally(() => pendingCache.delete(key));
+
+  pendingCache.set(key, promise);
+  return promise;
 }
 
 export const atsu = {
@@ -535,7 +547,7 @@ export const atsu = {
   fetchLatestChapters: (page: number, adult: boolean, options: { types?: string } = {}) =>
     cached(
       `latest:${page}:${adult ? 1 : 0}:${options.types ?? ""}`,
-      180_000,
+      10 * 60_000,
       () => fetchLatestChapters(page, adult, options),
     ),
   fetchMangaDetails: (id: string) =>
