@@ -65,9 +65,10 @@ const app = new Elysia({ adapter, serve: { idleTimeout: 120 } })
   )
   .get("/warm", () => {
     warmPool();
-    // Precalcula la home adulta en segundo plano para que la primera visita
-    // del usuario sea rápida (no bloquea la respuesta del ping).
+    // Precalcula en segundo plano las respuestas pesadas de la portada para
+    // que la primera visita del usuario sea rápida (no bloquea el ping).
     void atsu.parseHome(true).catch(() => {});
+    void atsu.fetchLatestChapters(0, true).catch(() => {});
     return { ok: true, warmed: true, pool: poolStats().size };
   })
   .get("/diag/pool", () => {
