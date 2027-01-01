@@ -33,6 +33,15 @@ async function request(label: string, url: string, init: RequestInit = {}, rejec
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: init.signal ?? AbortSignal.timeout(TIMEOUT) });
+    if (res.status === 403) {
+      const retry = await browserFetch(url, {
+        method: (init.method as string | undefined) ?? "GET",
+        headers: init.headers as HeadersInit | undefined,
+        signal: init.signal ?? AbortSignal.timeout(TIMEOUT),
+      }).catch(() => null);
+      if (retry?.ok) return retry as unknown as Response;
+      void (retry as any)?.body?.cancel?.();
+    }
   } catch (err) {
     Logger.warn(`[${label}] ${url}: ${(err as Error).message}`);
     if ((err as Error).name === "TimeoutError") throw new HttpError(504, `${label} timed out`);
