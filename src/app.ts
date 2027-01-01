@@ -71,6 +71,16 @@ const app = new Elysia({ adapter, serve: { idleTimeout: 120 } })
     void atsu.fetchLatestChapters(0, true).catch(() => {});
     void (async () => {
       try {
+        // Calienta últimas publicaciones y también sus páginas de lectura
+        // (gratis, secuencial) para que abrir un capítulo reciente sea rápido.
+        const latest = await atsu.fetchLatestChapters(0, true).catch(() => null) as any;
+        const latestItems = Array.isArray(latest?.items) ? latest.items : [];
+        for (const it of latestItems.slice(0, 5)) {
+          if (it?.mangaId && it?.chapterId) {
+            await atsu.fetchChapterPages(it.mangaId, it.chapterId).catch(() => {});
+          }
+        }
+
         const home = (await atsu.parseHome(true)) as Record<
           string,
           { items?: Array<{ id?: string }> }
