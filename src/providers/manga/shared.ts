@@ -1,6 +1,6 @@
 import { SERVER_ORIGIN } from "../../core/config";
 import { browserFetch } from "../../core/lib/impersonate";
-import { proxiedFetch } from "../../core/lib/proxyPool";
+import { proxiedFetch, PROXY_ENABLED } from "../../core/lib/proxyPool";
 import { Logger } from "../../core/logger";
 import { isAllowed } from "../../core/proxyRoutes";
 
@@ -34,7 +34,10 @@ async function request(label: string, url: string, init: RequestInit = {}, rejec
   let res: Response;
   try {
     res = await proxiedFetch(url, { ...init, timeoutMs: TIMEOUT });
-    if (res.status === 403) {
+    // En red de datacenter con pool de proxies, el fallback de impersonación
+    // TLS no ayuda (el bloqueo es por IP) y solo añade latencia. En red
+    // residencial/local (sin pool) sí puede resolver un 403 de fingerprint.
+    if (res.status === 403 && !PROXY_ENABLED) {
       const retry = await browserFetch(url, {
         method: (init.method as string | undefined) ?? "GET",
         headers: init.headers as HeadersInit | undefined,
