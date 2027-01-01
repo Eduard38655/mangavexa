@@ -32,6 +32,9 @@ const ENABLED =
   env.PROXY_AUTO === "true" ||
   Boolean(env.ATSU_PROXIES);
 
+/** Indica si el pool de proxies está activo (para omitir fallbacks inútiles). */
+export const PROXY_ENABLED = ENABLED;
+
 const SEED_LIST_URL =
   env.PROXY_LIST_URL ||
   "https://raw.githubusercontent.com/Eduard38655/mangavexa/main/proxies.txt";
@@ -55,8 +58,8 @@ const VALIDATE_HEADERS = {
 };
 
 const MAX_POOL = 40;
-const VALIDATE_CANDIDATES = 260;
-const VALIDATE_CONCURRENCY = 120;
+const VALIDATE_CANDIDATES = 600;
+const VALIDATE_CONCURRENCY = 150;
 const VALIDATE_TIMEOUT_MS = 6_500;
 const REFRESH_MS = 8 * 60_000;
 const MAX_ATTEMPTS = 5;
@@ -244,8 +247,9 @@ function report(entry: Entry | null, ok: boolean, status?: number) {
   entry.fails += 1;
   const base = status === 403 || status === 429 ? 120_000 : 15_000;
   entry.cooldownUntil = Date.now() + Math.min(base * entry.fails, 8 * 60_000);
-  // Si el pool queda vacío, re-cosecha en segundo plano.
-  if ([...entries.values()].every((e) => e.cooldownUntil > Date.now()) && !harvestPromise) {
+  // Si el pool queda corto, re-cosecha en segundo plano.
+  const available = [...entries.values()].filter((e) => e.cooldownUntil <= Date.now()).length;
+  if ((available < 4 || entries.size === 0) && !harvestPromise) {
     void runHarvest();
   }
 }
