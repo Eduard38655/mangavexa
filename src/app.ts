@@ -67,6 +67,7 @@ const app = new Elysia({ adapter, serve: { idleTimeout: 120 } })
     warmPool();
     // Precalcula en segundo plano las respuestas pesadas de la portada para
     // que la primera visita del usuario sea rápida (no bloquea el ping).
+    void atsu.fetchFilters().catch(() => {});
     void atsu.parseHome(true).catch(() => {});
     void atsu.fetchLatestChapters(0, true).catch(() => {});
     return { ok: true, warmed: true, pool: poolStats().size };
