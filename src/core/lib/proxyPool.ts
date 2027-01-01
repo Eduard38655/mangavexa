@@ -25,6 +25,8 @@ type Entry = {
   fails: number;
   cooldownUntil: number;
   okCount: number;
+  /** Latencia EWMA en ms (para preferir proxies rápidos). */
+  latency: number;
 };
 
 const ENABLED =
@@ -96,8 +98,8 @@ function shuffle<T>(arr: T[]): T[] {
 function createAgent(proxy: string) {
   return new ProxyAgent({
     uri: proxy,
-    connectTimeout: 4_500,
-    headersTimeout: 8_000,
+    connectTimeout: 4_000,
+    headersTimeout: 7_000,
     bodyTimeout: 12_000,
   });
 }
@@ -123,6 +125,7 @@ async function validateOne(proxy: string): Promise<Entry | null> {
   const agent = createAgent(proxy);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), VALIDATE_TIMEOUT_MS);
+  const started = Date.now();
   try {
     const res = await undiciFetch(VALIDATE_URL, {
       dispatcher: agent,
@@ -132,7 +135,14 @@ async function validateOne(proxy: string): Promise<Entry | null> {
     const text = await res.text().catch(() => "");
     if (res.status === 200 && text.includes('"items"')) {
       clearTimeout(timer);
-      return { proxy, agent, fails: 0, cooldownUntil: 0, okCount: 1 };
+      return {
+        proxy,
+        agent,
+        fails: 0,
+        cooldownUntil: 0,
+        okCount: 1,
+        latency: Date.now() - started,
+      };
     }
   } catch {
     /* proxy inválido */
@@ -231,7 +241,11 @@ function pick(): Entry | null {
   const now = Date.now();
   const ready = all.filter((entry) => entry.cooldownUntil <= now);
   const pool = ready.length ? ready : all;
-  const entry = pool[cursor % pool.length];
+  // Entre los disponibles, reparte carga sobre los 6 más rápidos medidos.
+  const fastest = [...pool]
+    .sort((a, b) => a.latency - b.latency)
+    .slice(0, Math.min(6, pool.length));
+  const entry = fastest[cursor % fastest.length];
   cursor += 1;
   return entry ?? null;
 }
@@ -311,6 +325,7 @@ export async function proxiedFetch(input: string | URL, init: ProxyInit = {}): P
       else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
     }
 
+    const attemptStarted = Date.now();
     try {
       const res = await undiciFetch(url, {
         ...rest,
@@ -328,6 +343,8 @@ export async function proxiedFetch(input: string | URL, init: ProxyInit = {}): P
         continue;
       }
 
+      const ms = Date.now() - attemptStarted;
+      entry.latency = entry.latency ? entry.latency * 0.7 + ms * 0.3 : ms;
       report(entry, true);
       return res as unknown as Response;
     } catch (err) {
