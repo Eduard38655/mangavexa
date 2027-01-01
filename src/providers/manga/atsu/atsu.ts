@@ -515,43 +515,52 @@ function proxy(request: Request) {
   });
 }
 
-/** Caché TTL en memoria: reduce llamadas al origen a través de proxies. */
+/** Caché TTL en memoria con stale-while-revalidate y deduplicación de vuelo. */
 const memoryCache = new Map<string, { at: number; value: unknown }>();
 const pendingCache = new Map<string, Promise<unknown>>();
 
-async function cached<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
-  const hit = memoryCache.get(key);
-  if (hit && Date.now() - hit.at < ttlMs) return hit.value as T;
-  // Deduplica llamadas concurrentes a la misma clave (evita trabajo duplicado
-  // por reintentos de React Query o varios usuarios a la vez).
-  const pending = pendingCache.get(key) as Promise<T> | undefined;
-  if (pending) return pending;
+function trimCache() {
+  if (memoryCache.size <= 250) return;
+  const now = Date.now();
+  for (const [k, entry] of memoryCache) {
+    if (now - entry.at > 60_000) memoryCache.delete(k);
+  }
+  while (memoryCache.size > 250) {
+    const oldest = memoryCache.keys().next().value;
+    if (!oldest) break;
+    memoryCache.delete(oldest);
+  }
+}
 
+function runRefresh<T>(key: string, loader: () => Promise<T>): Promise<T> {
+  const existing = pendingCache.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
   const promise = loader()
     .then((value) => {
       memoryCache.set(key, { at: Date.now(), value });
-      if (memoryCache.size > 250) {
-        const now = Date.now();
-        for (const [k, entry] of memoryCache) {
-          if (now - entry.at > 60_000) memoryCache.delete(k);
-        }
-        while (memoryCache.size > 250) {
-          const oldest = memoryCache.keys().next().value;
-          if (!oldest) break;
-          memoryCache.delete(oldest);
-        }
-      }
+      trimCache();
       return value;
     })
     .finally(() => pendingCache.delete(key));
-
   pendingCache.set(key, promise);
   return promise;
 }
 
+async function cached<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
+  const entry = memoryCache.get(key);
+  if (entry && Date.now() - entry.at < ttlMs) return entry.value as T;
+  if (entry) {
+    // Stale-while-revalidate: responde lo anterior al instante y refresca en bg.
+    void runRefresh(key, loader).catch(() => {});
+    return entry.value as T;
+  }
+  // Primera vez (o tras reinicio): hay que esperar al origen.
+  return runRefresh(key, loader);
+}
+
 export const atsu = {
   parseHome: (adult = false) =>
-    cached(`home:${adult ? 1 : 0}`, 120_000, () => parseHome(adult)),
+    cached(`home:${adult ? 1 : 0}`, 10 * 60_000, () => parseHome(adult)),
   fetchSection: (
     section: Section,
     page: number,
@@ -560,30 +569,30 @@ export const atsu = {
   ) =>
     cached(
       `section:${section}:${page}:${adult ? 1 : 0}:${options.types ?? ""}:${options.timeframe ?? ""}`,
-      120_000,
+      10 * 60_000,
       () => fetchSection(section, page, adult, options),
     ),
   fetchLatestChapters: (page: number, adult: boolean, options: { types?: string } = {}) =>
     cached(
       `latest:${page}:${adult ? 1 : 0}:${options.types ?? ""}`,
-      10 * 60_000,
+      30 * 60_000,
       () => fetchLatestChapters(page, adult, options),
     ),
   fetchMangaDetails: (id: string) =>
-    cached(`detail:${id}`, 10 * 60_000, () => fetchMangaDetails(id)),
+    cached(`detail:${id}`, 60 * 60_000, () => fetchMangaDetails(id)),
   fetchChapterInfo: (id: string) =>
-    cached(`info:${id}`, 10 * 60_000, () => fetchChapterInfo(id)),
+    cached(`info:${id}`, 60 * 60_000, () => fetchChapterInfo(id)),
   fetchChapterPages: (mangaId: string, chapterId: string) =>
-    cached(`pages:${mangaId}:${chapterId}`, 60 * 60_000, () =>
+    cached(`pages:${mangaId}:${chapterId}`, 6 * 60 * 60_000, () =>
       fetchChapterPages(mangaId, chapterId),
     ),
-  fetchFilters: () => cached("filters", 12 * 60 * 60_000, fetchFilters),
+  fetchFilters: () => cached("filters", 24 * 60 * 60_000, fetchFilters),
   explore: (filter: ExploreFilter) =>
-    cached(`explore:${JSON.stringify(filter)}`, 5 * 60_000, () => explore(filter)),
+    cached(`explore:${JSON.stringify(filter)}`, 10 * 60_000, () => explore(filter)),
   fetchAuthor: (slug: string, page: number, type: string | undefined, adult: boolean) =>
     cached(
       `author:${slug}:${page}:${type ?? ""}:${adult ? 1 : 0}`,
-      5 * 60_000,
+      10 * 60_000,
       () => fetchAuthor(slug, page, type, adult),
     ),
   proxy,
