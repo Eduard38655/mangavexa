@@ -2,6 +2,7 @@ import cors from "@elysiajs/cors";
 import openapi from "@elysiajs/openapi";
 import { Elysia } from "elysia";
 import { CORS_CREDENTIALS, CORS_ORIGIN, NODE_ENV, validateConfig } from "./core/config";
+import { harvestNow, poolStats, warmPool } from "./core/lib/proxyPool";
 import { mappingRoutes } from "./core/mappingRoutes";
 import { proxyRoutes } from "./core/proxyRoutes";
 import { isNode } from "./core/runtime";
@@ -61,6 +62,31 @@ const app = new Elysia({ adapter, serve: { idleTimeout: 120 } })
     }),
     { detail: { tags: ["core"], summary: "System Status & API Overview" } },
   )
+  .get("/warm", () => {
+    warmPool();
+    return { ok: true, warmed: true, pool: poolStats().size };
+  })
+  .get("/diag/pool", () => {
+    warmPool();
+    return poolStats();
+  })
+  .get("/diag/pool/harvest", async () => {
+    await harvestNow();
+    const stats = poolStats();
+    let test: unknown = null;
+    try {
+      const { proxiedFetch } = await import("./core/lib/proxyPool");
+      const res = await proxiedFetch(
+        "https://atsu.moe/api/home2/popular?offset=0&limit=1&types=Manga%2CManhwa%2CManhua%2COEL&adult=1",
+        { headers: { Accept: "application/json", Referer: "https://atsu.moe/" }, timeoutMs: 12000 },
+      );
+      const text = await res.text();
+      test = { status: res.status, len: text.length, head: text.slice(0, 160) };
+    } catch (e) {
+      test = { error: (e as Error)?.message ?? String(e) };
+    }
+    return { ...stats, test };
+  })
   .get(
     "/diag/atsu",
     async () => {
