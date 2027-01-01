@@ -324,11 +324,30 @@ async function fetchLatestChapters(
     round < LATEST_MAX_WINDOWS && collected.length < LATEST_PAGE_SIZE && !exhausted;
     round++
   ) {
-    const works = await fetchHome2("recentlyUpdated", offset, LATEST_SCAN_WINDOW, {
-      adult,
-      types,
-    });
+    // La llamada a home2 a través de proxies gratuitos puede fallar: reintenta
+    // una vez antes de rendir la ventana.
+    let works: ReturnType<typeof toItem>[] = [];
+    let windowError: unknown = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        works = await fetchHome2("recentlyUpdated", offset, LATEST_SCAN_WINDOW, {
+          adult,
+          types,
+        });
+        windowError = null;
+        break;
+      } catch (err) {
+        windowError = err;
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      }
+    }
     offset += LATEST_SCAN_WINDOW;
+    if (windowError) {
+      // Si es la primera ventana y no tenemos nada, propaga para que el cliente
+      // reintente; si ya reunimos elementos, devuelve lo conseguido.
+      if (round === 0 && collected.length === 0) throw windowError;
+      break;
+    }
     if (works.length < LATEST_SCAN_WINDOW) exhausted = true;
 
     const enriched = await mapWithConcurrency(works, LATEST_CONCURRENCY, async (work) => {
