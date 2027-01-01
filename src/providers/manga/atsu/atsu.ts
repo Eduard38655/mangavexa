@@ -1,4 +1,4 @@
-import { getJson, HttpError, imageUrl, proxyImage, USER_AGENT } from "../shared";
+import { getJson, HttpError, proxyImage, USER_AGENT } from "../shared";
 
 const BASE_URL = "https://atsu.moe";
 const CDN = "https://cdn.atsu.moe/static";
@@ -80,10 +80,17 @@ function get<T = any>(path: string, params?: Record<string, string>, rejectsInpu
   return getJson<T>("Atsu", `${BASE_URL}${path}${query}`, { headers: HEADERS }, rejectsInput);
 }
 
+/**
+ * Imagen directa del CDN de Atsu. El navegador del visitante (IP residencial /
+ * móvil) carga la imagen directamente: los CDN de Atsu no bloquean por
+ * Referer y así no dependemos de proxies para el tráfico de imágenes.
+ * Si alguna imagen necesita el proxy del servidor, sigue existiendo la ruta
+ * /manga/atsu/image/* (proxyImage).
+ */
 function image(path?: string | null) {
   if (!path) return "";
-  if (/^https?:\/\//.test(path)) return imageUrl("atsu", path);
-  return imageUrl("atsu", `${CDN}/${path.replace(/^\/+/, "").replace(/^static\//, "")}`);
+  if (/^https?:\/\//.test(path)) return path;
+  return `${CDN}/${path.replace(/^\/+/, "").replace(/^static\//, "")}`;
 }
 
 function toItem(item: any) {
