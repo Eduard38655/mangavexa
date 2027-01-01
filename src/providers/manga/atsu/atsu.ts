@@ -2,7 +2,7 @@ import { getJson, HttpError, proxyImage, USER_AGENT } from "../shared";
 
 const BASE_URL = "https://atsu.moe";
 const CDN = "https://cdn.atsu.moe/static";
-const PAGE_SIZE = 40;
+const PAGE_SIZE = 30;
 const DEFAULT_TYPES = "Manga,Manhwa,Manhua,OEL";
 const HEADERS = { Accept: "application/json", "User-Agent": USER_AGENT, Referer: `${BASE_URL}/` };
 const SEARCH = {
