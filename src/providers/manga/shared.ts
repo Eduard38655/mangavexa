@@ -38,8 +38,12 @@ async function request(label: string, url: string, init: RequestInit = {}, rejec
         method: (init.method as string | undefined) ?? "GET",
         headers: init.headers as HeadersInit | undefined,
         signal: init.signal ?? AbortSignal.timeout(TIMEOUT),
-      }).catch(() => null);
+      }).catch((err) => {
+        Logger.warn(`[${label}] browserFetch error for ${url}: ${(err as Error)?.message ?? err}`);
+        return null;
+      });
       if (retry?.ok) return retry as unknown as Response;
+      if (retry) Logger.warn(`[${label}] browserFetch status ${retry.status} for ${url}`);
       void (retry as any)?.body?.cancel?.();
     }
   } catch (err) {
