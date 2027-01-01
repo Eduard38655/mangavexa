@@ -496,15 +496,64 @@ function proxy(request: Request) {
   });
 }
 
+/** Caché TTL en memoria: reduce llamadas al origen a través de proxies. */
+const memoryCache = new Map<string, { at: number; value: unknown }>();
+
+async function cached<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
+  const hit = memoryCache.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.value as T;
+  const value = await loader();
+  memoryCache.set(key, { at: Date.now(), value });
+  if (memoryCache.size > 250) {
+    const now = Date.now();
+    for (const [k, entry] of memoryCache) {
+      if (now - entry.at > 60_000) memoryCache.delete(k);
+    }
+    while (memoryCache.size > 250) {
+      const oldest = memoryCache.keys().next().value;
+      if (!oldest) break;
+      memoryCache.delete(oldest);
+    }
+  }
+  return value;
+}
+
 export const atsu = {
-  parseHome,
-  fetchSection,
-  fetchLatestChapters,
-  fetchMangaDetails,
-  fetchChapterInfo,
-  fetchChapterPages,
-  fetchFilters,
-  explore,
-  fetchAuthor,
+  parseHome: (adult = false) =>
+    cached(`home:${adult ? 1 : 0}`, 120_000, () => parseHome(adult)),
+  fetchSection: (
+    section: Section,
+    page: number,
+    adult: boolean,
+    options: { types?: string; timeframe?: string } = {},
+  ) =>
+    cached(
+      `section:${section}:${page}:${adult ? 1 : 0}:${options.types ?? ""}:${options.timeframe ?? ""}`,
+      120_000,
+      () => fetchSection(section, page, adult, options),
+    ),
+  fetchLatestChapters: (page: number, adult: boolean, options: { types?: string } = {}) =>
+    cached(
+      `latest:${page}:${adult ? 1 : 0}:${options.types ?? ""}`,
+      180_000,
+      () => fetchLatestChapters(page, adult, options),
+    ),
+  fetchMangaDetails: (id: string) =>
+    cached(`detail:${id}`, 10 * 60_000, () => fetchMangaDetails(id)),
+  fetchChapterInfo: (id: string) =>
+    cached(`info:${id}`, 10 * 60_000, () => fetchChapterInfo(id)),
+  fetchChapterPages: (mangaId: string, chapterId: string) =>
+    cached(`pages:${mangaId}:${chapterId}`, 60 * 60_000, () =>
+      fetchChapterPages(mangaId, chapterId),
+    ),
+  fetchFilters: () => cached("filters", 12 * 60 * 60_000, fetchFilters),
+  explore: (filter: ExploreFilter) =>
+    cached(`explore:${JSON.stringify(filter)}`, 5 * 60_000, () => explore(filter)),
+  fetchAuthor: (slug: string, page: number, type: string | undefined, adult: boolean) =>
+    cached(
+      `author:${slug}:${page}:${type ?? ""}:${adult ? 1 : 0}`,
+      5 * 60_000,
+      () => fetchAuthor(slug, page, type, adult),
+    ),
   proxy,
 };
